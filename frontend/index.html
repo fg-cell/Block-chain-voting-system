@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blockchain Voting System</title>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@6.7.0/dist/ethers.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input, select, button {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        .proposal {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            margin-bottom: 15px;
+            background-color: #f9f9f9;
+        }
+        .proposal h3 {
+            margin-top: 0;
+        }
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 10px;
+        }
+        .stat {
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+        .status {
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 0.9em;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        .status-ongoing {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+        .status-succeeded {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        .status-failed {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        .status-executed {
+            background-color: #d1ecf1;
+            color: #0c5460;
+        }
+        .voting-options {
+            margin-top: 15px;
+        }
+        .vote-btn {
+            margin-right: 10px;
+            margin-bottom: 10px;
+            padding: 10px 15px;
+        }
+        .vote-for {
+            background-color: #28a745;
+        }
+        .vote-against {
+            background-color: #dc3545;
+        }
+        .vote-for:hover {
+            background-color: #218838;
+        }
+        .vote-against:hover {
+            background-color: #c82333;
+        }
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+        .error {
+            color: #dc3545;
+            background-color: #f8d7da;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        .success {
+            color: #155724;
+            background-color: #d4edda;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Blockchain Voting System</h1>
+        
+        <div id="wallet-section">
+            <h2>Connect Wallet</h2>
+            <div class="form-group">
+                <button id="connectWallet">Connect MetaMask</button>
+            </div>
+            <div id="walletInfo"></div>
+        </div>
+        
+        <div id="contract-section" style="display: none;">
+            <h2>Contract Interaction</h2>
+            <div class="form-group">
+                <label for="tokenAddress">Token Contract Address:</label>
+                <input type="text" id="tokenAddress" placeholder="Enter ERC20 token address">
+            </div>
+            <div class="form-group">
+                <label for="votingAddress">Voting Contract Address:</label>
+                <input type="text" id="votingAddress" placeholder="Enter Voting contract address">
+            </div>
+            <div class="form-group">
+                <button id="setContracts">Set Contracts</button>
+            </div>
+            <div id="contractInfo"></div>
+        </div>
+        
+        <div id="proposal-section" style="display: none;">
+            <h2>Create Proposal</h2>
+            <div class="form-group">
+                <label for="proposalDescription">Proposal Description:</label>
+                <input type="text" id="proposalDescription" placeholder="Enter proposal description">
+            </div>
+            <div class="form-group">
+                <label for="durationInBlocks">Voting Duration (in blocks):</label>
+                <input type="number" id="durationInBlocks" placeholder="Enter duration in blocks" value="100">
+            </div>
+            <div class="form-group">
+                <button id="createProposal">Create Proposal</button>
+            </div>
+        </div>
+        
+        <div id="voting-section" style="display: none;">
+            <h2>Active Proposals</h2>
+            <div id="proposalsList"></div>
+        </div>
+        
+        <div id="execute-section" style="display: none;">
+            <h2>Execute Proposal</h2>
+            <div class="form-group">
+                <label for="executeProposalId">Proposal ID to Execute:</label>
+                <input type="number" id="executeProposalId" placeholder="Enter proposal ID">
+            </div>
+            <div class="form-group">
+                <button id="executeProposal">Execute Proposal</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let provider;
+        let signer;
+        let tokenContract;
+        let votingContract;
+        
+        // ABI for ERC20 token (simplified)
+        const erc20Abi = [
+            "function balanceOf(address) view returns (uint256)",
+            "function transfer(address to, uint256 amount) returns (bool)",
+            "function decimals() view returns (uint8)",
+            "function symbol() view returns (string)",
+            "function name() view returns (string)"
+        ];
+        
+        // ABI for Voting contract
+        const votingAbi = [
+            "function propose(string description, uint256 durationInBlocks)",
+            "function vote(uint256 proposalId, uint8 support)",
+            "function execute(uint256 proposalId)",
+            "function proposalState(uint256 proposalId) view returns (uint8)",
+            "function totalVotes(uint256 proposalId) view returns (uint256)",
+            "function proposals(uint256) view returns (tuple(string description, uint256 startBlock, uint256 endBlock, uint256 forVotes, uint256 againstVotes, bool executed, address proposer, mapping(address => bool) hasVoted))",
+            "function proposalCount() view returns (uint256)",
+            "event ProposalCreated(uint256 indexed proposalId, address proposer, string description)",
+            "event Voted(uint256 indexed proposalId, address voter, uint8 support, uint256 weight)",
+            "event ProposalExecuted(uint256 indexed proposalId)"
+        ];
+        
+        document.getElementById('connectWallet').addEventListener('click', connectWallet);
+        document.getElementById('setContracts').addEventListener('click', setContracts);
+        document.getElementById('createProposal').addEventListener('click', createProposal);
+        document.getElementById('executeProposal').addEventListener('click', executeProposal);
+        
+        async function connectWallet() {
+            if (!window.ethereum) {
+                alert('MetaMask not detected! Please install MetaMask.');
+                return;
+            }
+            
+            try {
+                const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+                provider = new ethers.BrowserProvider(window.ethereum);
+                signer = await provider.getSigner();
+                
+                document.getElementById('walletInfo').innerHTML = `
+                    <p>Connected: ${accounts[0]}</p>
+                    <p>Network: ${(await provider.getNetwork()).name}</p>
+                `;
+                
+                document.getElementById('wallet-section').style.display = 'none';
+                document.getElementById('contract-section').style.display = 'block';
+            } catch (error) {
+                console.error('Error connecting to MetaMask:', error);
+                alert('Failed to connect to MetaMask');
+            }
+        }
+        
+        async function setContracts() {
+            const tokenAddress = document.getElementById('tokenAddress').value;
+            const votingAddress = document.getElementById('votingAddress').value;
+            
+            if (!tokenAddress || !votingAddress) {
+                alert('Please enter both contract addresses');
+                return;
+            }
+            
+            try {
+                tokenContract = new ethers.Contract(tokenAddress, erc20Abi, signer);
+                votingContract = new ethers.Contract(votingAddress, votingAbi, signer);
+                
+                const [tokenName, tokenSymbol, proposalCount] = await Promise.all([
+                    tokenContract.name(),
+                    tokenContract.symbol(),
+                    votingContract.proposalCount()
+                ]);
+                
+                document.getElementById('contractInfo').innerHTML = `
+                    <p>Token: ${tokenName} (${tokenSymbol})</p>
+                    <p>Voting Contract: ${votingAddress}</p>
+                    <p>Existing Proposals: ${proposalCount}</p>
+                `;
+                
+                document.getElementById('proposal-section').style.display = 'block';
+                document.getElementById('voting-section').style.display = 'block';
+                document.getElementById('execute-section').style.display = 'block';
+                
+                // Load existing proposals
+                await loadProposals();
+            } catch (error) {
+                console.error('Error setting contracts:', error);
+                alert('Failed to set contracts. Please check addresses and try again.');
+            }
+        }
+        
+        async function createProposal() {
+            const description = document.getElementById('proposalDescription').value;
+            const durationInBlocks = document.getElementById('durationInBlocks').value;
+            
+            if (!description || !durationInBlocks) {
+                alert('Please fill in all fields');
+                return;
+            }
+            
+            try {
+                const tx = await votingContract.propose(description, parseInt(durationInBlocks));
+                await tx.wait();
+                
+                alert('Proposal created successfully!');
+                document.getElementById('proposalDescription').value = '';
+                document.getElementById('durationInBlocks').value = '100';
+                
+                // Refresh proposals list
+                await loadProposals();
+            } catch (error) {
+                console.error('Error creating proposal:', error);
+                alert('Failed to create proposal: ' + error.message);
+            }
+        }
+        
+        async function loadProposals() {
+            if (!votingContract) return;
+            
+            try {
+                const proposalCount = await votingContract.proposalCount();
+                const proposalsList = document.getElementById('proposalsList');
+                proposalsList.innerHTML = '<div class="loading">Loading proposals...</div>';
+                
+                const proposalsHtml = [];
+                
+                for (let i = 0; i < proposalCount; i++) {
+                    const proposal = await votingContract.proposals(i);
+                    const state = await votingContract.proposalState(i);
+                    const totalVotes = await votingContract.totalVotes(i);
+                    
+                    const statusClasses = {
+                        0: 'status-ongoing',
+                        1: 'status-succeeded',
+                        2: 'status-failed',
+                        3: 'status-executed'
+                    };
+                    
+                    const statusText = {
+                        0: 'Ongoing',
+                        1: 'Succeeded',
+                        2: 'Failed',
+                        3: 'Executed'
+                    };
+                    
+                    const proposalHtml = `
+                        <div class="proposal">
+                            <h3>Proposal #${i}</h3>
+                            <p><strong>Description:</strong> ${proposal.description}</p>
+                            <p><strong>Proposer:</strong> ${proposal.proposer}</p>
+                            <p><strong>Voting Period:</strong> Block ${proposal.startBlock} to ${proposal.endBlock}</p>
+                            <p><strong>Current Block:</strong> ${await provider.getBlockNumber()}</p>
+                            <p><strong>Status:</strong> <span class="status ${statusClasses[state]}">${statusText[state]}</span></p>
+                            <p><strong>Votes For:</strong> ${ethers.formatUnits(proposal.forVotes, 18)}</p>
+                            <p><strong>Votes Against:</strong> ${ethers.formatUnits(proposal.againstVotes, 18)}</p>
+                            <p><strong>Total Votes:</strong> ${ethers.formatUnits(totalVotes, 18)}</p>
+                    `;
+                    
+                    if (state === 0 && !proposal.executed) { // Ongoing and not executed
+                        proposalHtml += `
+                            <div class="voting-options">
+                                <button class="vote-btn vote-for" onclick="vote(${i}, 1)">Vote For</button>
+                                <button class="vote-btn vote-against" onclick="vote(${i}, 2)">Vote Against</button>
+                            </div>
+                        `;
+                    }
+                    
+                    proposalHtml += `</div>`;
+                    proposalsHtml.push(proposalHtml);
+                }
+                
+                proposalsList.innerHTML = proposalsHtml.join('');
+            } catch (error) {
+                console.error('Error loading proposals:', error);
+                document.getElementById('proposalsList').innerHTML = '<div class="error">Error loading proposals</div>';
+            }
+        }
+        
+        async function vote(proposalId, support) {
+            if (!votingContract) return;
+            
+            try {
+                const tx = await votingContract.vote(proposalId, support);
+                await tx.wait();
+                
+                alert('Vote submitted successfully!');
+                await loadProposals();
+            } catch (error) {
+                console.error('Error voting:', error);
+                alert('Failed to vote: ' + error.message);
+            }
+        }
+        
+        async function executeProposal() {
+            const proposalId = document.getElementById('executeProposalId').value;
+            
+            if (!proposalId) {
+                alert('Please enter a proposal ID');
+                return;
+            }
+            
+            try {
+                const tx = await votingContract.execute(parseInt(proposalId));
+                await tx.wait();
+                
+                alert('Proposal executed successfully!');
+                document.getElementById('executeProposalId').value = '';
+                
+                // Refresh proposals list
+                await loadProposals();
+            } catch (error) {
+                console.error('Error executing proposal:', error);
+                alert('Failed to execute proposal: ' + error.message);
+            }
+        }
+        
+        // Auto-refresh proposals every 10 seconds
+        setInterval(async () => {
+            if (votingContract) {
+                await loadProposals();
+            }
+        }, 10000);
+    </script>
+</body>
+</html>
